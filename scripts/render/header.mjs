@@ -8,12 +8,12 @@ export async function renderHeader(profile, theme) {
   const emblem = (await readFile(EMBLEM)).toString("base64");
   const text = [profile.name, profile.headline, profile.taglineEs, "Portfolio →"].join(" ");
   const css = `${await fontCss(text)}
-.name{font:600 64px 'Cormorant Garamond',Georgia,serif;fill:${theme.text}}
+.name{font:600 64px 'Cormorant Garamond',Georgia,serif;font-variant-numeric:lining-nums;fill:${theme.text}}
 .head{font:500 20px 'Manrope',system-ui,sans-serif;fill:${theme.textSoft}}
 .es{font:400 13px 'IBM Plex Mono',ui-monospace,monospace;fill:${theme.muted}}
 .btn{font:700 14px 'Manrope',system-ui,sans-serif;fill:${theme.bg}}
-.fade{opacity:0;animation:fade .7s ease-out .1s forwards}
-@keyframes fade{to{opacity:1}}`;
+.fade{animation:fade .7s ease-out .1s backwards}
+@keyframes fade{from{opacity:0}}`;
   const body = `<rect width="830" height="260" fill="${theme.bg}"/>
 <rect x="0.5" y="0.5" width="829" height="259" fill="none" stroke="${theme.line}"/>
 <rect x="40" y="40" width="40" height="1.5" fill="${theme.accent}"/>

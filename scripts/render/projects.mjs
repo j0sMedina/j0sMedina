@@ -14,8 +14,8 @@ export async function renderProject(project, theme) {
 .role{font:500 13px 'Manrope',system-ui,sans-serif;fill:${theme.muted}}
 .chip{font:400 12px 'IBM Plex Mono',ui-monospace,monospace;fill:${theme.textSoft}}
 .status{font:400 12px 'IBM Plex Mono',ui-monospace,monospace;fill:${theme.accent}}
-.card{opacity:0;animation:in .6s ease-out forwards}
-@keyframes in{to{opacity:1}}`;
+.card{animation:in .6s ease-out backwards}
+@keyframes in{from{opacity:0}}`;
   const body = `<g class="card"><rect width="830" height="170" fill="${theme.bg}"/>
 <rect x="0.5" y="0.5" width="829" height="169" fill="none" stroke="${theme.line}"/>
 <rect x="40" y="26" width="28" height="1.5" fill="${theme.accent}"/>

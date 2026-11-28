@@ -8,8 +8,8 @@ export async function renderStack(category, theme) {
   const css = `${await fontCss([category.name, ...category.items].join(" "))}
 .cat{font:600 22px 'Cormorant Garamond',Georgia,serif;fill:${theme.text}}
 .chip{font:400 12px 'IBM Plex Mono',ui-monospace,monospace;fill:${theme.textSoft}}
-.g{opacity:0;animation:in .5s ease-out forwards}
-@keyframes in{to{opacity:1}}`;
+.g{animation:in .5s ease-out backwards}
+@keyframes in{from{opacity:0}}`;
   const body = `<g class="g"><rect width="830" height="${height}" fill="${theme.bg}"/>
 <rect x="40" y="16" width="28" height="1.5" fill="${theme.accent}"/>
 <text class="cat" x="40" y="42">${escapeXml(category.name)}</text>

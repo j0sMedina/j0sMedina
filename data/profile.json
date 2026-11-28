@@ -1,0 +1,52 @@
+{
+  "name": "j0sMedina",
+  "headline": "Full Stack Web Developer · Systems Engineering student",
+  "tagline": "Building things people can actually use, from an appointment system for my university to a real-estate platform for a local client.",
+  "taglineEs": "Desarrollador web full stack. Mi portafolio está en español e inglés.",
+  "portfolioUrl": "https://j0smedina.github.io/",
+  "links": [
+    { "label": "Portfolio", "url": "https://j0smedina.github.io/" }
+  ],
+  "projects": [
+    {
+      "title": "Puentes Fiscales (NAF)",
+      "subtitle": "Appointment & service platform",
+      "status": "Live",
+      "role": "End-to-end: architecture, frontend, backend, database, Google Workspace, testing, deployment",
+      "stack": ["Next.js", "React", "TypeScript", "PostgreSQL", "Prisma", "Google Cloud APIs", "Vercel"],
+      "url": "https://puentesfiscales.vercel.app"
+    },
+    {
+      "title": "Real Estate Platform",
+      "subtitle": "Property discovery & management",
+      "status": "In development",
+      "role": "Architecture, UI/UX, frontend, API design, test automation",
+      "stack": ["React", "Vite", "TypeScript", "Tailwind CSS", "Hono", "Cloudflare Workers", "OpenAPI", "Vitest", "Playwright"]
+    },
+    {
+      "title": "RentaTodo",
+      "subtitle": "Peer-to-peer rental marketplace",
+      "status": "Team project",
+      "role": "Frontend of the item-owner dashboard (team of four)",
+      "stack": ["React", "TypeScript", "Node.js", "PostgreSQL", "Docker"],
+      "url": "https://github.com/Wa39/rentatodo"
+    },
+    {
+      "title": "MH Datapedia",
+      "subtitle": "Full-stack monorepo",
+      "status": "Public source",
+      "role": "Web + mobile clients, API, security review and hardening",
+      "stack": ["React", "Expo", "TypeScript", "Express", "PostgreSQL", "Prisma", "Turborepo"],
+      "url": "https://github.com/j0sMedina/mh-datapedia"
+    }
+  ],
+  "stack": [
+    { "name": "Languages", "items": ["TypeScript", "JavaScript", "Python", "Java", "C++", "SQL"] },
+    { "name": "Frontend", "items": ["React", "Next.js", "Vite", "React Native", "Expo", "Tailwind CSS", "CSS3", "TanStack Query", "React Router"] },
+    { "name": "Backend & APIs", "items": ["Node.js", "Express", "Hono", "Zod", "OpenAPI", "Google APIs"] },
+    { "name": "Databases & ORM", "items": ["PostgreSQL", "SQLite", "Cloudflare D1", "Prisma", "Drizzle ORM"] },
+    { "name": "Cloud & Infrastructure", "items": ["Cloudflare Workers", "Cloudflare R2", "Cloudflare Access", "Google Cloud", "Vercel", "Docker"] },
+    { "name": "DevOps & Testing", "items": ["Git", "GitHub", "GitHub Actions", "CI", "Wrangler", "Turborepo", "Vitest", "Playwright", "ESLint", "Prettier"] },
+    { "name": "Security", "items": ["Gitleaks", "npm audit", "Secret Scanning", "Dependency Auditing", "OpenAPI Validation"] }
+  ]
+}

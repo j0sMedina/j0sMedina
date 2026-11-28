@@ -10,15 +10,17 @@
 // Personal Access Token (classic) con scope "repo" -- el token automatico de
 // Actions no tiene permiso para leer datos de tus otros repos privados.
 //
+// Writes dist/commits-card-dark.svg and dist/commits-card-light.svg (portfolio palette).
+//
 // Uso: GITHUB_TOKEN=xxx GITHUB_USER=j0sMedina node scripts/generate-commits-card.mjs
+
+import { fileURLToPath } from "node:url";
+import { THEMES, escapeXml, truncate, wrapSvg } from "./lib/theme.mjs";
+import { fontCss } from "./lib/fonts.mjs";
 
 const token = process.env.GITHUB_TOKEN;
 const username = process.env.GITHUB_USER;
 
-if (!token || !username) {
-  console.error("Missing GITHUB_TOKEN or GITHUB_USER environment variables.");
-  process.exit(1);
-}
 
 const query = `
   query ($login: String!, $from: DateTime!, $to: DateTime!) {
@@ -243,6 +245,10 @@ async function fetchLinesChangedByRepo(repos, authorId, from, to) {
 }
 
 async function main() {
+  if (!token || !username) {
+    console.error("Missing GITHUB_TOKEN or GITHUB_USER environment variables.");
+    process.exit(1);
+  }
   const { from, to } = monthRange();
 
   const data = await gql(query, { login: username, from, to });
@@ -313,210 +319,151 @@ async function main() {
   }
   console.log(`Monthly lines changed: +${totalAdditions}/-${totalDeletions}.`);
 
-  const rowHeight = 30;
-  const paddingTop = 16;
-  const paddingBottom = 16;
-  const paddingX = 20;
-
-  // --- Layout de la barra (columna izquierda) ---
-  const barMaxWidth = 180;
-  const countGap = 10;
-  const countColumnWidth = 34;
-  const barEndX = paddingX + barMaxWidth;
-  const countX = barEndX + countGap;
-  const barsColumnWidth = countX + countColumnWidth;
-
-  const rowsHeight = sorted.length * rowHeight;
-  const height = paddingTop + rowsHeight + paddingBottom;
-
-  const maxCommits = Math.max(...sorted.map((r) => r.contributions.totalCount), 1);
-
-  const RANK_COLORS = ["#e3b341", "#b0b7bd", "#cd7f32"];
-  const GITHUB_GREEN = "#39d353";
-  const PRIVATE_GRAY = "#484f58";
-
-  function barColor(isPrivate) {
-    return isPrivate ? PRIVATE_GRAY : GITHUB_GREEN;
-  }
-
-  function nameColor(isPrivate, rank) {
-    if (isPrivate) return null;
-    if (rank < RANK_COLORS.length) return RANK_COLORS[rank];
-    return null;
-  }
-
-  // --- Timing de las barras ---
-  // wave: (53-1)*0.065 + 6*0.036 + 0.55 ≈ 4.15s -- ver generate-wave-graph.mjs
-  const WAVE_COMPLETION_TIME = 4.15;
-
-  const growDuration = 1.8;
-  const staggerBudget = Math.max(WAVE_COMPLETION_TIME - growDuration, 0);
-  const delayStep = sorted.length > 1 ? staggerBudget / (sorted.length - 1) : 0;
-  const lastRowFlashDelay = (sorted.length - 1) * delayStep + growDuration;
-
-  let rows = "";
-  sorted.forEach((entry, i) => {
-    const y = paddingTop + i * rowHeight;
-    const isPrivate = entry.repository.isPrivate;
-    const label = entry.repository.name;
-    const count = entry.contributions.totalCount;
-    const barWidth = Math.max(4, (count / maxCommits) * barMaxWidth);
-    const delay = (i * delayStep).toFixed(3);
-    const flashDelay = (i * delayStep + growDuration).toFixed(3);
-    const color = barColor(isPrivate);
-    const nameHex = nameColor(isPrivate, i);
-    const nameStyle = nameHex ? ` style="fill:${nameHex}"` : "";
-
-    rows += `
-      <g class="row" style="animation-delay:${delay}s">
-        <text class="repo${isPrivate ? " private" : ""}"${nameStyle} x="${paddingX}" y="${y + 14}">${escapeXml(label)}</text>
-        <rect class="bar-track" x="${paddingX}" y="${y + 20}" width="${barMaxWidth}" height="6" rx="3" />
-        <rect class="bar" x="${paddingX}" y="${y + 20}" width="${barWidth}" height="6" rx="3" fill="${color}" style="animation-delay:${delay}s, ${flashDelay}s" />
-        <text class="count" x="${countX}" y="${y + 24}" style="animation-delay:${flashDelay}s">${count}</text>
-      </g>`;
-  });
-
-  // --- Paneles laterales ---
-  // Cada panel calcula su PROPIO ancho a partir de estimateWidth() sobre su
-  // contenido real (labels, nombre de repo, numeros). Ademas aparecen en
-  // cascada: el panel i aparece panelStagger segundos despues del panel i-1.
-  const contentHeight = 84;
-  const contentTop = (height - contentHeight) / 2;
-  const panels = [];
-
-  // Panels always render, even with nothing to show (0 / "No activity yet")
-  // -- a blank space where the panel used to be reads as broken, not empty.
-  {
-    const isPrivate = topPR ? topPR.repository.isPrivate : false;
-    const prLabel = topPR ? topPR.repository.name : "No PRs yet";
-    const prCount = topPR ? topPR.contributions.totalCount : 0;
-    const labelLines = ["MOST PULL REQUESTS", "THIS MONTH"];
-    const numberText = String(prCount);
-
-    const panelWidth =
-      Math.max(
-        ...labelLines.map((l) => estimateWidth(l, 9.5)),
-        estimateWidth(prLabel, 13),
-        estimateWidth(numberText, 30)
-      ) + 6;
-
-    panels.push({
-      width: panelWidth,
-      render: (x) => `
-        <text class="panel-label" x="${x}" y="${contentTop + 9}">${labelLines[0]}</text>
-        <text class="panel-label" x="${x}" y="${contentTop + 21}">${labelLines[1]}</text>
-        <text class="panel-repo${isPrivate ? " private" : ""}" x="${x}" y="${contentTop + 40}">${escapeXml(prLabel)}</text>
-        <text class="panel-number" x="${x + panelWidth / 2}" y="${contentTop + 80}" text-anchor="middle">${numberText}</text>`,
-    });
-  }
-
-  {
-    const isPrivate = topLinesRepo ? topLinesRepo.isPrivate : false;
-    const repoLabel = topLinesRepo ? topLinesRepo.name : null;
-    const labelLines = ["LINES CHANGED", "THIS MONTH"];
-    const addText = `+${totalAdditions.toLocaleString("en-US")}`;
-    const delText = `-${totalDeletions.toLocaleString("en-US")}`;
-    const numberGap = 14;
-    const addWidth = estimateWidth(addText, 22, 0.62);
-    const numbersWidth = addWidth + numberGap + estimateWidth(delText, 22, 0.62);
-    const subText = repoLabel
-      ? `${repoLabel}: +${topLinesRepo.additions.toLocaleString("en-US")}/-${topLinesRepo.deletions.toLocaleString("en-US")}`
-      : "No commits yet";
-
-    const panelWidth =
-      Math.max(
-        ...labelLines.map((l) => estimateWidth(l, 9.5)),
-        numbersWidth,
-        estimateWidth(subText, 10.5)
-      ) + 6;
-
-    panels.push({
-      width: panelWidth,
-      render: (x) => `
-        <text class="panel-label" x="${x}" y="${contentTop + 9}">${labelLines[0]}</text>
-        <text class="panel-label" x="${x}" y="${contentTop + 21}">${labelLines[1]}</text>
-        <text class="panel-lines-add" x="${x}" y="${contentTop + 52}">${addText}</text>
-        <text class="panel-lines-del" x="${x + addWidth + numberGap}" y="${contentTop + 52}">${delText}</text>
-        <text class="panel-sub"${isPrivate ? ' style="font-style:italic"' : ""} x="${x}" y="${contentTop + 72}">${escapeXml(subText)}</text>`,
-    });
-  }
-
-  // Paneles en cascada: el primero aparece justo despues de la ultima barra,
-  // cada uno siguiente aparece panelStagger segundos despues del anterior.
-  const panelFadeInDuration = 0.6; // debe coincidir con la duracion de fadeInPanel en el CSS
-  const panelStagger = 0.35;
-
-  let panelsSvg = "";
-  let cursorX = barsColumnWidth;
-
-  panels.forEach((panel, i) => {
-    const gap = 34; // espacio entre columnas
-    const dividerX = cursorX + gap / 2;
-    const panelX = cursorX + gap;
-    const thisPanelDelay = (lastRowFlashDelay + 0.25 + i * panelStagger).toFixed(3);
-
-    panelsSvg += `
-      <line class="divider" x1="${dividerX}" y1="${paddingTop}" x2="${dividerX}" y2="${height - paddingBottom}" />
-      <g class="panel" style="animation-delay:${thisPanelDelay}s">
-        ${panel.render(panelX)}
-      </g>`;
-
-    cursorX = panelX + panel.width;
-  });
-
-  const width = cursorX + (panels.length ? paddingX : 0);
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
-<style>
-  text.repo { fill:#c9d1d9; font-size:13px; font-weight:600; }
-  text.repo.private { fill:#8b949e; font-style:italic; font-weight:500; }
-  text.count { fill:#7d8590; font-size:12px; font-weight:600; opacity:0; animation: fadeInCount 0.4s ease-out both; }
-  .bar-track { fill:#21262d; }
-  .bar {
-    transform-box:fill-box;
-    transform-origin:left;
-    transform:scaleX(0);
-    animation:
-      growBar ${growDuration}s cubic-bezier(0.22,0.61,0.36,1) both,
-      flash 0.6s ease-out both;
-  }
-  @keyframes growBar { 0%{transform:scaleX(0);} 100%{transform:scaleX(1);} }
-  @keyframes flash { 0%{filter:brightness(1);} 35%{filter:brightness(2.1) saturate(1.3);} 100%{filter:brightness(1);} }
-  @keyframes fadeInCount { 0%{opacity:0; transform:translateX(-4px);} 100%{opacity:1; transform:translateX(0);} }
-  .row { opacity:0; animation: fadeIn 0.5s ease-out both; }
-  @keyframes fadeIn { 0%{opacity:0; transform:translateX(-6px);} 100%{opacity:1; transform:translateX(0);} }
-
-  .divider { stroke:#21262d; stroke-width:1; }
-  .panel { opacity:0; animation: fadeInPanel ${panelFadeInDuration}s ease-out both; }
-  @keyframes fadeInPanel { 0%{opacity:0; transform:translateX(4px);} 100%{opacity:1; transform:translateX(0);} }
-  text.panel-label { fill:#6e7681; font-size:9.5px; font-weight:700; letter-spacing:0.04em; }
-  text.panel-repo { fill:#a8b1bb; font-size:13px; font-weight:600; }
-  text.panel-repo.private { fill:#8b949e; font-style:italic; font-weight:500; }
-  text.panel-number { fill:#c9d1d9; font-size:30px; font-weight:700; }
-  text.panel-lines-add { fill:#3fb950; font-size:22px; font-weight:700; }
-  text.panel-lines-del { fill:#f85149; font-size:22px; font-weight:700; }
-  text.panel-sub { fill:#7d8590; font-size:10.5px; font-weight:500; }
-
-  @media (prefers-reduced-motion: reduce) { .row, .bar, .count, .panel { opacity:1 !important; transform:none !important; animation:none !important; } }
-</style>
-<rect width="${width}" height="${height}" fill="none"/>
-${rows}
-${panelsSvg}
-</svg>`;
+  const num = (n) => n.toLocaleString("en-US");
+  const stats = {
+    repos: sorted.map((e) => ({ label: e.repository.name, count: e.contributions.totalCount, isPrivate: e.repository.isPrivate })),
+    prs: {
+      count: topPR ? topPR.contributions.totalCount : 0,
+      repoLabel: topPR ? topPR.repository.name : "No PRs yet",
+      isPrivate: topPR ? topPR.repository.isPrivate : false,
+    },
+    lines: {
+      additions: totalAdditions,
+      deletions: totalDeletions,
+      subLabel: topLinesRepo
+        ? `${topLinesRepo.name}: +${num(topLinesRepo.additions)}/-${num(topLinesRepo.deletions)}`
+        : "No commits yet",
+      isPrivate: topLinesRepo ? topLinesRepo.isPrivate : false,
+    },
+  };
 
   const fs = await import("node:fs");
   fs.mkdirSync("dist", { recursive: true });
-  fs.writeFileSync("dist/commits-card.svg", svg);
-  console.log(`SVG generated at dist/commits-card.svg (${sorted.length} repositories)`);
+  for (const [name, theme] of Object.entries(THEMES)) {
+    fs.writeFileSync(`dist/commits-card-${name}.svg`, await renderCommits(stats, theme));
+  }
+  console.log(`commits-card SVGs generated (${stats.repos.length} repositories)`);
 }
 
-function escapeXml(str) {
-  return str.replace(/[<>&'"]/g, (c) => ({
-    "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;",
-  })[c]);
+// Pure renderer: stats = { repos: [{label,count,isPrivate}], prs: {count,repoLabel,isPrivate},
+// lines: {additions,deletions,subLabel,isPrivate} }. Only these fields are ever drawn.
+export async function renderCommits(stats, theme) {
+  const num = (n) => n.toLocaleString("en-US");
+  const repos = stats.repos;
+  const rowHeight = 30, paddingTop = 20, paddingBottom = 20, paddingX = 40;
+  const barMaxWidth = 180, countX = paddingX + barMaxWidth + 10;
+  const barsColumnWidth = countX + 34;
+  const height = Math.max(paddingTop + repos.length * rowHeight + paddingBottom, 150);
+  const maxCommits = Math.max(...repos.map((r) => r.count), 1);
+
+  const growDuration = 1.8;
+  const staggerBudget = Math.max(4.15 - growDuration, 0); // finish together with the wave graph
+  const delayStep = repos.length > 1 ? staggerBudget / (repos.length - 1) : 0;
+  const lastRowFlashDelay = Math.max(repos.length - 1, 0) * delayStep + growDuration;
+
+  const strings = [];
+  let rows = "";
+  repos.forEach((r, i) => {
+    const y = paddingTop + i * rowHeight;
+    const label = truncate(r.label, 24);
+    strings.push(label, String(r.count));
+    const barWidth = Math.max(4, (r.count / maxCommits) * barMaxWidth);
+    const delay = (i * delayStep).toFixed(3);
+    const flashDelay = (i * delayStep + growDuration).toFixed(3);
+    const fill = r.isPrivate ? theme.line : theme.accent;
+    rows += `
+      <g class="row" style="animation-delay:${delay}s">
+        <text class="repo${r.isPrivate ? " private" : ""}" x="${paddingX}" y="${y + 14}">${escapeXml(label)}</text>
+        <rect x="${paddingX}" y="${y + 20}" width="${barMaxWidth}" height="6" rx="3" fill="${theme.scale[0]}"/>
+        <rect class="bar" x="${paddingX}" y="${y + 20}" width="${barWidth.toFixed(1)}" height="6" rx="3" fill="${fill}" style="animation-delay:${delay}s, ${flashDelay}s"/>
+        <text class="count" x="${countX}" y="${y + 25}" style="animation-delay:${flashDelay}s">${r.count}</text>
+      </g>`;
+  });
+
+  const contentTop = (height - 84) / 2;
+  const panels = [];
+  {
+    const label = truncate(stats.prs.repoLabel, 28);
+    const number = String(stats.prs.count);
+    strings.push(label, number);
+    const width = Math.max(estimateWidth("MOST PULL REQUESTS", 9.5), estimateWidth(label, 13), estimateWidth(number, 30)) + 6;
+    panels.push({
+      width,
+      render: (x) => `
+        <text class="panel-label" x="${x}" y="${contentTop + 9}">MOST PULL REQUESTS</text>
+        <text class="panel-label" x="${x}" y="${contentTop + 21}">THIS MONTH</text>
+        <text class="panel-repo${stats.prs.isPrivate ? " private" : ""}" x="${x}" y="${contentTop + 40}">${escapeXml(label)}</text>
+        <text class="panel-number" x="${x + width / 2}" y="${contentTop + 80}" text-anchor="middle">${number}</text>`,
+    });
+  }
+  {
+    const add = `+${num(stats.lines.additions)}`;
+    const del = `-${num(stats.lines.deletions)}`;
+    const sub = truncate(stats.lines.subLabel, 40);
+    strings.push(add, del, sub);
+    const gap = 14;
+    const addWidth = estimateWidth(add, 22, 0.62);
+    const width = Math.max(estimateWidth("LINES CHANGED", 9.5), addWidth + gap + estimateWidth(del, 22, 0.62), estimateWidth(sub, 10.5)) + 6;
+    panels.push({
+      width,
+      render: (x) => `
+        <text class="panel-label" x="${x}" y="${contentTop + 9}">LINES CHANGED</text>
+        <text class="panel-label" x="${x}" y="${contentTop + 21}">THIS MONTH</text>
+        <text class="panel-add" x="${x}" y="${contentTop + 52}">${add}</text>
+        <text class="panel-del" x="${x + addWidth + gap}" y="${contentTop + 52}">${del}</text>
+        <text class="panel-sub${stats.lines.isPrivate ? " private" : ""}" x="${x}" y="${contentTop + 72}">${escapeXml(sub)}</text>`,
+    });
+  }
+
+  const panelStagger = 0.35;
+  let panelsSvg = "";
+  let cursorX = barsColumnWidth;
+  panels.forEach((panel, i) => {
+    const gap = 34;
+    const dividerX = cursorX + gap / 2;
+    const panelX = cursorX + gap;
+    const delay = (lastRowFlashDelay + 0.25 + i * panelStagger).toFixed(3);
+    panelsSvg += `
+      <line x1="${dividerX}" y1="${paddingTop}" x2="${dividerX}" y2="${height - paddingBottom}" stroke="${theme.line}"/>
+      <g class="panel" style="animation-delay:${delay}s">${panel.render(panelX)}</g>`;
+    cursorX = panelX + panel.width;
+  });
+  const width = Math.max(830, Math.ceil(cursorX + paddingX));
+
+  const css = `${await fontCss(strings.join(" ") + " MOST PULL REQUESTS THIS MONTH LINES CHANGED No PRs yet commits +-0123456789,")}
+  text.repo{fill:${theme.text};font:700 13px 'Manrope',system-ui,sans-serif}
+  text.repo.private,text.panel-repo.private,text.panel-sub.private{fill:${theme.muted};font-style:italic}
+  text.count{fill:${theme.muted};font:400 12px 'IBM Plex Mono',ui-monospace,monospace;opacity:0;animation:fadeInCount .4s ease-out both}
+  .bar{transform-box:fill-box;transform-origin:left;transform:scaleX(0);animation:growBar ${growDuration}s cubic-bezier(.22,.61,.36,1) both,flash .6s ease-out both}
+  @keyframes growBar{to{transform:scaleX(1)}}
+  @keyframes flash{35%{filter:brightness(1.6)}}
+  @keyframes fadeInCount{to{opacity:1}}
+  .row{opacity:0;animation:fadeIn .5s ease-out both}
+  @keyframes fadeIn{to{opacity:1}}
+  .panel{opacity:0;animation:fadeInPanel .6s ease-out both}
+  @keyframes fadeInPanel{to{opacity:1}}
+  text.panel-label{fill:${theme.muted};font:400 9.5px 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.06em}
+  text.panel-repo{fill:${theme.textSoft};font:700 13px 'Manrope',system-ui,sans-serif}
+  text.panel-number{fill:${theme.text};font:600 34px 'Cormorant Garamond',Georgia,serif}
+  text.panel-add{fill:${theme.accent};font:700 22px 'Manrope',system-ui,sans-serif}
+  text.panel-del{fill:${theme.muted};font:700 22px 'Manrope',system-ui,sans-serif}
+  text.panel-sub{fill:${theme.muted};font:400 10.5px 'IBM Plex Mono',ui-monospace,monospace}
+  @media (prefers-reduced-motion:reduce){.row,.bar,.count,.panel{opacity:1!important;transform:none!important}}`;
+
+  const body = `<rect width="${width}" height="${height}" fill="${theme.bg}"/>
+<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" fill="none" stroke="${theme.line}"/>
+${rows}
+${panelsSvg}`;
+  return wrapSvg({
+    width, height, body, css,
+    title: "Monthly commit activity",
+    desc: `Commits by repository, most pull requests and lines changed this month: ${stats.prs.count} pull requests, +${num(stats.lines.additions)} / -${num(stats.lines.deletions)} lines.`,
+  });
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

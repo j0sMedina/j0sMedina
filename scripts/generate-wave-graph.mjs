@@ -1,22 +1,15 @@
 // scripts/generate-wave-graph.mjs
 //
-// Trae el calendario de contribuciones real de un usuario de GitHub (vía GraphQL)
-// y genera un SVG estilo "GitHub dark" con:
-//  - paleta oficial de GitHub en modo oscuro
-//  - pop-in con leve overshoot de escala
-//  - flash de brillo en celdas con actividad
-//  - delay diagonal (columna + fila) -> efecto de ola de izquierda a derecha
-//  - respeta prefers-reduced-motion
+// Fetches the real contribution calendar (GraphQL) and renders a "wave" heatmap SVG
+// in the portfolio palette (brass scale), one file per theme:
+//   dist/wave-graph-dark.svg, dist/wave-graph-light.svg
+// Cells pop in with a diagonal delay (column + row) and respect prefers-reduced-motion.
 //
-// Uso: GITHUB_TOKEN=xxx GITHUB_USER=j0sMedina node scripts/generate-wave-graph.mjs
+// Usage: GITHUB_TOKEN=xxx GITHUB_USER=j0sMedina node scripts/generate-wave-graph.mjs
 
-const token = process.env.GITHUB_TOKEN;
-const username = process.env.GITHUB_USER;
-
-if (!token || !username) {
-  console.error("Faltan GITHUB_TOKEN o GITHUB_USER como variables de entorno.");
-  process.exit(1);
-}
+import { fileURLToPath } from "node:url";
+import { THEMES, wrapSvg } from "./lib/theme.mjs";
+import { fontCss } from "./lib/fonts.mjs";
 
 const query = `
   query ($login: String!) {
@@ -37,13 +30,7 @@ const query = `
   }
 `;
 
-// Paleta oficial de GitHub (tema oscuro)
-const PALETTE = ["#161b22", "#0e4429", "#006d32", "#26a641", "#39d353"];
-
-const MONTH_NAMES = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function levelForCount(count, max) {
   if (count === 0) return 0;
@@ -55,140 +42,121 @@ function levelForCount(count, max) {
   return 4;
 }
 
-async function main() {
-  const res = await fetch("https://api.github.com/graphql", {
-    method: "POST",
-    headers: {
-      Authorization: `bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ query, variables: { login: username } }),
-  });
-
-  if (!res.ok) {
-    throw new Error(`GitHub GraphQL respondió ${res.status}: ${await res.text()}`);
-  }
-
-  const json = await res.json();
-  const calendar = json?.data?.user?.contributionsCollection?.contributionCalendar;
-
-  if (!calendar) {
-    throw new Error("No se pudo leer el calendario de contribuciones. Revisa el token/usuario.");
-  }
-
+export async function renderWave(calendar, theme) {
   const { weeks, totalContributions } = calendar;
-  const maxCount = Math.max(...weeks.flatMap((w) => w.contributionDays.map((d) => d.contributionCount)));
+  const counts = weeks.flatMap((w) => w.contributionDays.map((d) => d.contributionCount));
+  const maxCount = counts.length ? Math.max(...counts) : 0;
 
-  const cellSize = 13;
-  const step = 16; // separación entre celdas (tamaño + gap)
-  const radius = 2.5;
+  const width = 830;
   const paddingLeft = 34;
   const paddingTop = 24;
-  const paddingBottom = 22;
-  const width = paddingLeft + weeks.length * step + 6;
-  const height = paddingTop + 7 * step + paddingBottom;
+  const paddingBottom = 26;
+  const step = Math.min(16, (width - paddingLeft - 6) / Math.max(weeks.length, 1));
+  const cellSize = step - 3;
+  const radius = 2.5;
+  const height = Math.round(paddingTop + 7 * step + paddingBottom);
 
-  const weekDelay = 0.065; // delay por columna (semana)
-  const rowDelay = 0.036; // delay adicional por fila -> hace el efecto diagonal
+  const weekDelay = 0.065;
+  const rowDelay = 0.036;
 
   let rects = "";
   let prevMonth = null;
-  const labelEntries = []; // {x, month} - se arma primero, se filtra al final
-  const minLabelGap = 28; // px minimos entre etiquetas para evitar que se peguen
+  const labelEntries = [];
+  const minLabelGap = 28;
 
   weeks.forEach((week, weekIndex) => {
     const x = paddingLeft + weekIndex * step;
-
     const firstDay = week.contributionDays[0];
     if (firstDay) {
       const month = new Date(firstDay.date).getMonth();
       if (month !== prevMonth) {
-        // Si esta nueva etiqueta chocaría con la anterior, la anterior era
-        // solo una columna parcial (ej. "Jul" con 1 semana) -> se descarta esa
-        // y se deja la nueva (mes completo), igual que hace GitHub.
-        if (labelEntries.length && x - labelEntries[labelEntries.length - 1].x < minLabelGap) {
-          labelEntries.pop();
-        }
+        // A partial first column would collide with the next label: keep the full month.
+        if (labelEntries.length && x - labelEntries[labelEntries.length - 1].x < minLabelGap) labelEntries.pop();
         labelEntries.push({ x, month });
         prevMonth = month;
       }
     }
-
     week.contributionDays.forEach((day) => {
       const y = paddingTop + day.weekday * step;
       const level = levelForCount(day.contributionCount, maxCount);
       const delay = (weekIndex * weekDelay + day.weekday * rowDelay).toFixed(3);
       const cls = level === 0 ? "c e" : "c g";
-      rects += `<rect class="${cls}" x="${x}" y="${y}" width="${cellSize}" height="${cellSize}" rx="${radius}" fill="${PALETTE[level]}" style="animation-delay:${delay}s"><title>${day.date}: ${day.contributionCount} contributions</title></rect>\n`;
+      rects += `<rect class="${cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cellSize.toFixed(1)}" height="${cellSize.toFixed(1)}" rx="${radius}" fill="${theme.scale[level]}" style="animation-delay:${delay}s"><title>${day.date}: ${day.contributionCount} contributions</title></rect>\n`;
     });
   });
 
-  const monthLabels = labelEntries
-    .map(({ x, month }) => `<text class="lbl" x="${x}" y="16">${MONTH_NAMES[month]}</text>`)
-    .join("\n");
+  const monthLabels = labelEntries.map(({ x, month }) => `<text class="lbl" x="${x.toFixed(1)}" y="16">${MONTH_NAMES[month]}</text>`).join("\n");
+  const dayLabels = [1, 3, 5].map((d, i) => `<text class="lbl" x="2" y="${(paddingTop + d * step + 10).toFixed(1)}">${["Mon", "Wed", "Fri"][i]}</text>`).join("");
+  const totalText = `${totalContributions.toLocaleString("en-US")} contributions in the last year`;
+  const totalLabel = `<text class="total" x="${paddingLeft}" y="${height - 8}">${totalText}</text>`;
 
-  const dayLabels = `<text class="lbl" x="2" y="${paddingTop + 1 * step + 11}">Mon</text><text class="lbl" x="2" y="${paddingTop + 3 * step + 11}">Wed</text><text class="lbl" x="2" y="${paddingTop + 5 * step + 11}">Fri</text>`;
-
-  const totalLabel = `<text class="total" x="${paddingLeft}" y="${height - 6}">${totalContributions.toLocaleString("en-US")} contributions in the last year</text>`;
-
-  // El brillo final arranca justo cuando termina de aparecer la ultima celda
   const popDuration = 0.55;
-  const lastCellDelay = (weeks.length - 1) * weekDelay + 6 * rowDelay;
+  const lastCellDelay = Math.max(weeks.length - 1, 0) * weekDelay + 6 * rowDelay;
   const shineDelay = (lastCellDelay + popDuration).toFixed(3);
   const gridWidth = weeks.length * step;
   const gridHeight = 7 * step;
   const shineBarWidth = Math.max(60, gridWidth * 0.35);
+  const bar = shineBarWidth.toFixed(1);
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
-<style>
-  text.lbl { fill:#7d8590; font-size:13px; font-weight:600; }
-  text.total { fill:#e6edf3; font-size:15px; font-weight:700; }
-  .c { transform-box:fill-box; transform-origin:center; opacity:0; animation:pop 0.55s ease-out both; }
-  .g { animation:pop 0.55s ease-out both, flash 0.7s ease-out both; }
-  @keyframes pop { 0%{opacity:0;transform:scale(.2)} 60%{opacity:1;transform:scale(1.1)} 100%{opacity:1;transform:scale(1)} }
-  @keyframes flash { 0%{filter:brightness(2.4)} 45%{filter:brightness(2.4)} 100%{filter:brightness(1)} }
-  .shine {
-    transform: translateX(${(-shineBarWidth).toFixed(1)}px);
-    opacity: 0;
-    animation: sweep 1.1s ease-in-out forwards;
-    animation-delay: ${shineDelay}s;
-    mix-blend-mode: screen;
-    pointer-events: none;
-  }
-  @keyframes sweep {
-    0%   { transform: translateX(${(-shineBarWidth).toFixed(1)}px); opacity: 0; }
-    12%  { opacity: 1; }
-    88%  { opacity: 1; }
-    100% { transform: translateX(${(gridWidth + shineBarWidth).toFixed(1)}px); opacity: 0; }
-  }
-  @media (prefers-reduced-motion: reduce) { .c { opacity:1 !important; animation:none !important; } .shine { display:none; } }
-</style>
-<defs>
+  const css = `${await fontCss(totalText + MONTH_NAMES.join("") + "MonWedFri0123456789,")}
+  text.lbl{fill:${theme.muted};font:400 11px 'IBM Plex Mono',ui-monospace,monospace}
+  text.total{fill:${theme.text};font:700 15px 'Manrope',system-ui,sans-serif}
+  .c{transform-box:fill-box;transform-origin:center;opacity:0;animation:pop .55s ease-out both}
+  .g{animation:pop .55s ease-out both,flash .7s ease-out both}
+  @keyframes pop{0%{opacity:0;transform:scale(.2)}60%{opacity:1;transform:scale(1.1)}100%{opacity:1;transform:scale(1)}}
+  @keyframes flash{0%{filter:brightness(1.8)}45%{filter:brightness(1.8)}100%{filter:brightness(1)}}
+  .shine{transform:translateX(-${bar}px);opacity:0;animation:sweep 1.1s ease-in-out forwards;animation-delay:${shineDelay}s;pointer-events:none}
+  @keyframes sweep{0%{transform:translateX(-${bar}px);opacity:0}12%{opacity:1}88%{opacity:1}100%{transform:translateX(${(gridWidth + shineBarWidth).toFixed(1)}px);opacity:0}}
+  @media (prefers-reduced-motion:reduce){.c{opacity:1!important}.shine{display:none}}`;
+
+  const body = `<defs>
   <linearGradient id="shineGrad" x1="0" y1="0" x2="1" y2="0">
-    <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
-    <stop offset="50%" stop-color="#ffffff" stop-opacity="0.85" />
-    <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    <stop offset="0%" stop-color="${theme.accentLight}" stop-opacity="0"/>
+    <stop offset="50%" stop-color="${theme.accentLight}" stop-opacity="0.45"/>
+    <stop offset="100%" stop-color="${theme.accentLight}" stop-opacity="0"/>
   </linearGradient>
-  <clipPath id="gridClip">
-    <rect x="${paddingLeft}" y="${paddingTop}" width="${gridWidth}" height="${gridHeight}" />
-  </clipPath>
+  <clipPath id="gridClip"><rect x="${paddingLeft}" y="${paddingTop}" width="${gridWidth.toFixed(1)}" height="${gridHeight.toFixed(1)}"/></clipPath>
 </defs>
-<rect width="${width}" height="${height}" fill="none"/>
+<rect width="${width}" height="${height}" fill="${theme.bg}"/>
 ${monthLabels}${dayLabels}
 ${rects}
-<g clip-path="url(#gridClip)">
-  <rect class="shine" x="${paddingLeft}" y="${paddingTop}" width="${shineBarWidth.toFixed(1)}" height="${gridHeight}" fill="url(#shineGrad)" />
-</g>
-${totalLabel}
-</svg>`;
+<g clip-path="url(#gridClip)"><rect class="shine" x="${paddingLeft}" y="${paddingTop}" width="${bar}" height="${gridHeight.toFixed(1)}" fill="url(#shineGrad)"/></g>
+${totalLabel}`;
+
+  return wrapSvg({
+    width, height, body, css,
+    title: "Contribution activity",
+    desc: `${totalText}, shown as a weekly heatmap.`,
+  });
+}
+
+async function main() {
+  const token = process.env.GITHUB_TOKEN;
+  const username = process.env.GITHUB_USER;
+  if (!token || !username) {
+    console.error("Faltan GITHUB_TOKEN o GITHUB_USER como variables de entorno.");
+    process.exit(1);
+  }
+  const res = await fetch("https://api.github.com/graphql", {
+    method: "POST",
+    headers: { Authorization: `bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables: { login: username } }),
+  });
+  if (!res.ok) throw new Error(`GitHub GraphQL respondió ${res.status}: ${await res.text()}`);
+  const calendar = (await res.json())?.data?.user?.contributionsCollection?.contributionCalendar;
+  if (!calendar) throw new Error("No se pudo leer el calendario de contribuciones. Revisa el token/usuario.");
 
   const fs = await import("node:fs");
   fs.mkdirSync("dist", { recursive: true });
-  fs.writeFileSync("dist/wave-graph.svg", svg);
-  console.log(`SVG generado en dist/wave-graph.svg (${totalContributions} contributions)`);
+  for (const [name, theme] of Object.entries(THEMES)) {
+    fs.writeFileSync(`dist/wave-graph-${name}.svg`, await renderWave(calendar, theme));
+  }
+  console.log(`wave-graph SVGs generated (${calendar.totalContributions} contributions)`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

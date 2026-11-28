@@ -19,6 +19,12 @@ jobs:
         with:
           node-version: 20
 
+      - name: Install dependencies (fonts and subsetting, build-time only)
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
       - name: Verify script contents before running
         run: |
           echo "Lineas en el script:"
@@ -37,6 +43,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.PAT_TOKEN }}
           GITHUB_USER: j0sMedina
+
+      - name: Generate static SVGs (header, projects, stack)
+        run: node scripts/generate-static.mjs
+
+      - name: Check SVGs (size, well-formed, no external URLs, no private names)
+        run: node scripts/verify-output.mjs dist
+        env:
+          FORBIDDEN_NAMES: ${{ secrets.FORBIDDEN_NAMES }}
 
       - name: Verify generated output
         run: |
